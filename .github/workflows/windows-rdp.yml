@@ -1,4 +1,4 @@
-name: macOS RDP Fix
+name: macOS Remote Desktop (VNC)
 
 on:
   workflow_dispatch:
@@ -9,12 +9,9 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - name: 1. Force Enable Remote Management
+      - name: 1. Setup Remote Management
         run: |
-          # فعال کردن کامل Remote Management با تمام دسترسی‌ها
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -activate -configure -access -on -restart -agent -privs -all -setupuser gamer_user -setuppassword password123
-          
-          # تلاش برای رفع خطای Screen Recording (بسیار مهم)
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -activate -configure -access -on -restart -agent -privs -all
           sudo defaults write /Library/Preferences/com.apple.RemoteManagement.plist ScreenSharingEnabled -bool true
           sudo defaults write /Library/Preferences/com.apple.RemoteManagement.plist VNCUsers -dict-add "gamer_user" -dict "Password" "password123"
 
@@ -27,13 +24,10 @@ jobs:
           sudo tailscaled &
           sleep 5
           tailscale up --authkey="${{ secrets.TAILSCALE_AUTHKEY }}" --hostname="mac-fixed"
-          
           TS_IP=$(tailscale ip -4)
           echo "=================================================="
-          echo "  >>> MAC READY (VNC) <<<"
           echo "  IP: $TS_IP"
-          echo "  User: gamer_user"
-          echo "  Pass: password123"
+          echo "  User: gamer_user | Pass: password123"
           echo "=================================================="
 
       - name: 3. Keep Alive
