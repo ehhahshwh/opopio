@@ -1,4 +1,4 @@
-name: macOS Remote Desktop (VNC)
+name: macOS RDP Fix
 
 on:
   workflow_dispatch:
@@ -9,52 +9,32 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      - name: 1. Enable Screen Sharing (VNC) & User Setup
+      - name: 1. Force Enable Remote Management
         run: |
-          # فعال کردن Screen Sharing (VNC)
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -activate -configure -access -on -restart -agent -privs -all
+          # فعال کردن کامل Remote Management با تمام دسترسی‌ها
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -activate -configure -access -on -restart -agent -privs -all -setupuser gamer_user -setuppassword password123
           
-          # ایجاد یک کاربر جدید برای اتصال (بجای کاربر پیش‌فرض که امنیت پایینی دارد)
-          # توجه: در GitHub Actions اجازه ایجاد کاربر با sudo وجود دارد
-          sudo dscl . -create /Users/gamer_user
-          sudo dscl . -create /Users/gamer_user UserShell /bin/zsh
-          sudo dscl . -create /Users/gamer_user RealName "Gamer User"
-          sudo dscl . -create /Users/gamer_user UniqueID "550"
-          sudo dscl . -create /Users/gamer_user PrimaryGroupID 20
-          sudo dscl . -create /Users/gamer_user NFSHomeDirectory /Users/gamer_user
-          sudo dscl . -passwd /Users/gamer_user password123
-          sudo createhomedir -c -u gamer_user
+          # تلاش برای رفع خطای Screen Recording (بسیار مهم)
+          sudo defaults write /Library/Preferences/com.apple.RemoteManagement.plist ScreenSharingEnabled -bool true
+          sudo defaults write /Library/Preferences/com.apple.RemoteManagement.plist VNCUsers -dict-add "gamer_user" -dict "Password" "password123"
 
-      - name: 2. Install & Connect Tailscale
+      - name: 2. Install Tailscale
         env:
           TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
         run: |
-          # نصب Homebrew (مدیریت پکیج در مک)
           /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-          
-          # نصب Tailscale با استفاده از Brew
           brew install tailscale
-          
-          # اجرای سرویس Tailscale و اتصال با Auth Key
           sudo tailscaled &
           sleep 5
-          tailscale up --authkey="${{ secrets.TAILSCALE_AUTHKEY }}" --hostname="github-mac-rdp"
+          tailscale up --authkey="${{ secrets.TAILSCALE_AUTHKEY }}" --hostname="mac-fixed"
           
-          # دریافت IP اختصاصی در شبکه Tailscale
           TS_IP=$(tailscale ip -4)
-          
           echo "=================================================="
-          echo "  >>> macOS VNC SERVER IS READY! <<<"
-          echo "  Connection Method: VNC"
-          echo "  Tailscale IP     : $TS_IP"
-          echo "  Username         : gamer_user"
-          echo "  Password         : password123"
-          echo "  =================================================="
-          echo "  How to connect: Use 'VNC Viewer' (on Windows/Android/iOS)"
-          echo "  and enter the Tailscale IP provided above."
+          echo "  >>> MAC READY (VNC) <<<"
+          echo "  IP: $TS_IP"
+          echo "  User: gamer_user"
+          echo "  Pass: password123"
           echo "=================================================="
 
-      - name: 3. Keep Session Alive
-        run: |
-          echo "Keeping the macOS session alive..."
-          sleep 21600 # حدود 6 ساعت (بسته به محدودیت GitHub)
+      - name: 3. Keep Alive
+        run: sleep 21600
