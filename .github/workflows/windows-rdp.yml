@@ -1,71 +1,132 @@
-name: macOS 15 Remote Desktop
+name: 🍎 macOS 15 Full Remote Desktop
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-remote-desktop
+  cancel-in-progress: true
+
 jobs:
-  build:
+  macos:
+    name: macOS Sequoia Desktop
     runs-on: macos-15
-    timeout-minutes: 360
+    timeout-minutes: 350
 
     steps:
-      - name: 1. System Information
+
+      # 1. Initialize macOS
+      - name: 🍎 Initialize macOS
+        shell: bash
         run: |
-          echo "===== macOS INFORMATION ====="
+          echo "Starting macOS 15..."
+
           sw_vers
-          uname -m
+          uname -a
+
+          echo "Hardware:"
           system_profiler SPHardwareDataType
 
-      - name: 2. Install RustDesk
-        run: |
-          brew install --cask rustdesk
+          echo "Display:"
+          system_profiler SPDisplaysDataType
 
-          echo "RustDesk installation completed"
-
-      - name: 3. Start RustDesk
-        run: |
-          open -a RustDesk || true
-          sleep 10
-
-          echo "RustDesk started"
-
-      - name: 4. Check Privacy Permissions
-        run: |
-          echo "===== PRIVACY STATUS ====="
-
-          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" \
-            "SELECT service,client,auth_value FROM access;" \
-            2>/dev/null || echo "TCC database protected by macOS"
-
-          echo "Screen Recording and Accessibility require user approval."
-
-      - name: 5. Install Tailscale
+      # 2. Configure Remote Management
+      - name: 🖥️ Enable Remote Management
+        shell: bash
         env:
-          TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+          VNC_PASSWORD: ${{ secrets.VNC_PASSWORD }}
         run: |
-          brew install --cask tailscale
+          set -e
 
-          echo "Tailscale installed"
-
-      - name: 6. Network Status
-        run: |
-          if [ -n "$TAILSCALE_AUTHKEY" ]; then
-            echo "Tailscale authentication key is configured"
-          else
-            echo "TAILSCALE_AUTHKEY secret is missing"
+          if [ "${#VNC_PASSWORD}" -ne 8 ]; then
+            echo "VNC_PASSWORD must contain exactly 8 characters."
+            exit 1
           fi
 
-      - name: 7. Desktop Information
-        run: |
-          echo "===== DESKTOP STATUS ====="
-          echo "User: $(whoami)"
-          echo "Architecture: $(uname -m)"
-          echo "macOS:"
-          sw_vers -productVersion
+          KICKSTART="/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart"
 
-      - name: 8. Keep Runner Alive
+          sudo "$KICKSTART" \
+            -activate \
+            -configure \
+            -access -on \
+            -privs -all \
+            -restart \
+            -agent
+
+          sudo "$KICKSTART" \
+            -configure \
+            -clientopts \
+            -setvnclegacy \
+            -vnclegacy yes \
+            -setvncpw \
+            -vncpw "$VNC_PASSWORD"
+
+          echo "Remote Management configuration attempted."
+
+      # 3. Connect Tailscale
+      - name: 🔐 Connect Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+          hostname: macos-sequoia-desktop
+
+      # 4. Network Configuration
+      - name: 🌐 Network Information
+        shell: bash
         run: |
-          for i in $(seq 1 350); do
-            echo "macOS Desktop Running: $i/350"
+          set -e
+
+          echo "Tailscale Status:"
+          tailscale status
+
+          TS_IP=$(tailscale ip -4)
+
+          echo "Tailscale IP: $TS_IP"
+
+          {
+            echo "## 🍎 macOS Remote Desktop"
+            echo ""
+            echo "- macOS: Sequoia 15"
+            echo "- Tailscale IP: $TS_IP"
+            echo "- VNC Port: 5900"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 5. Verify VNC
+      - name: 🔍 Verify VNC Connection
+        shell: bash
+        run: |
+          echo "Checking VNC port..."
+
+          for i in $(seq 1 30); do
+            if nc -z 127.0.0.1 5900; then
+              echo "VNC port 5900 is active."
+              exit 0
+            fi
+
+            echo "Waiting for VNC... $i/30"
+            sleep 2
+          done
+
+          echo "::error::VNC port 5900 is not listening."
+          exit 1
+
+      # 6. Keep Desktop Running
+      - name: 🚀 Keep macOS Desktop Alive
+        shell: bash
+        run: |
+          echo "macOS Desktop session started."
+
+          for i in $(seq 1 345); do
+            echo "Desktop active: $(date)"
             sleep 60
           done
+
+      # 7. Cleanup
+      - name: 🧹 Cleanup
+        if: always()
+        shell: bash
+        run: |
+          echo "Workflow session finished."
