@@ -1,34 +1,71 @@
-name: macOS Remote Desktop (VNC)
+name: macOS 15 Remote Desktop
 
 on:
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 360
 
     steps:
-      - name: 1. Setup Remote Management
+      - name: 1. System Information
         run: |
-          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart -activate -configure -access -on -restart -agent -privs -all
-          sudo defaults write /Library/Preferences/com.apple.RemoteManagement.plist ScreenSharingEnabled -bool true
-          sudo defaults write /Library/Preferences/com.apple.RemoteManagement.plist VNCUsers -dict-add "gamer_user" -dict "Password" "password123"
+          echo "===== macOS INFORMATION ====="
+          sw_vers
+          uname -m
+          system_profiler SPHardwareDataType
 
-      - name: 2. Install Tailscale
+      - name: 2. Install RustDesk
+        run: |
+          brew install --cask rustdesk
+
+          echo "RustDesk installation completed"
+
+      - name: 3. Start RustDesk
+        run: |
+          open -a RustDesk || true
+          sleep 10
+
+          echo "RustDesk started"
+
+      - name: 4. Check Privacy Permissions
+        run: |
+          echo "===== PRIVACY STATUS ====="
+
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" \
+            "SELECT service,client,auth_value FROM access;" \
+            2>/dev/null || echo "TCC database protected by macOS"
+
+          echo "Screen Recording and Accessibility require user approval."
+
+      - name: 5. Install Tailscale
         env:
           TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
         run: |
-          /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-          brew install tailscale
-          sudo tailscaled &
-          sleep 5
-          tailscale up --authkey="${{ secrets.TAILSCALE_AUTHKEY }}" --hostname="mac-fixed"
-          TS_IP=$(tailscale ip -4)
-          echo "=================================================="
-          echo "  IP: $TS_IP"
-          echo "  User: gamer_user | Pass: password123"
-          echo "=================================================="
+          brew install --cask tailscale
 
-      - name: 3. Keep Alive
-        run: sleep 21600
+          echo "Tailscale installed"
+
+      - name: 6. Network Status
+        run: |
+          if [ -n "$TAILSCALE_AUTHKEY" ]; then
+            echo "Tailscale authentication key is configured"
+          else
+            echo "TAILSCALE_AUTHKEY secret is missing"
+          fi
+
+      - name: 7. Desktop Information
+        run: |
+          echo "===== DESKTOP STATUS ====="
+          echo "User: $(whoami)"
+          echo "Architecture: $(uname -m)"
+          echo "macOS:"
+          sw_vers -productVersion
+
+      - name: 8. Keep Runner Alive
+        run: |
+          for i in $(seq 1 350); do
+            echo "macOS Desktop Running: $i/350"
+            sleep 60
+          done
